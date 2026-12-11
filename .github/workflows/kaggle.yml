@@ -23,10 +23,21 @@ jobs:
       ENABLE_KAGGLE: '1'
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       PROMPT: ${{ inputs.prompt }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install kaggle
+      - name: Check credential availability (no values printed)
+        run: |
+          python - <<'PY'
+          import os
+          if not os.environ.get('KAGGLE_USERNAME'):
+              raise SystemExit('Missing KAGGLE_USERNAME repository secret')
+          if not (os.environ.get('KAGGLE_API_TOKEN') or os.environ.get('KAGGLE_KEY')):
+              raise SystemExit('Missing Kaggle token or legacy key')
+          print('Kaggle credential fields are present')
+          PY
       - run: |
           python - <<'PY'
           import os,json,uuid,pathlib
