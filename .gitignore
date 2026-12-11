@@ -1,0 +1,5 @@
+jobs/
+output/
+__pycache__/
+.env
+.kaggle/
