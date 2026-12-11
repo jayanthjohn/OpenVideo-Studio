@@ -1,0 +1,45 @@
+name: Wan 2.1 via Kaggle (manual opt-in)
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        required: true
+        type: string
+      confirm_free_quota:
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: kaggle-generation
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: inputs.confirm_free_quota
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    env:
+      ENABLE_KAGGLE: '1'
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      PROMPT: ${{ inputs.prompt }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install kaggle
+      - run: |
+          python - <<'PY'
+          import os,json,uuid,pathlib
+          from engine import validate
+          prompt=os.environ['PROMPT'];validate(prompt,33,42)
+          folder=pathlib.Path('jobs')/uuid.uuid4().hex
+          folder.mkdir(parents=True)
+          (folder/'status.json').write_text(json.dumps(dict(prompt=prompt,frames=33,seed=42)))
+          from kaggle_job import run
+          run(folder)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wan-video
+          path: jobs/*/video.mp4
+          retention-days: 1
