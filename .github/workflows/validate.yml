@@ -1,0 +1,18 @@
+name: Validate CPU pipeline
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m unittest discover -s tests -v
+      - run: python engine.py --mode demo --prompt "CPU pipeline smoke test" --output output/video.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-test-pattern-not-ai
+          path: output/video.mp4
+          retention-days: 1
