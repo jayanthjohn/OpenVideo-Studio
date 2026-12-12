@@ -5,6 +5,10 @@ on:
       prompt:
         required: true
         type: string
+      resume_notebook:
+        description: 'Optional existing OpenVideo notebook owner/slug; no new GPU job'
+        required: false
+        type: string
       confirm_free_quota:
         required: true
         type: boolean
@@ -25,6 +29,7 @@ jobs:
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       PROMPT: ${{ inputs.prompt }}
+      RESUME_NOTEBOOK: ${{ inputs.resume_notebook }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install kaggle
@@ -46,8 +51,11 @@ jobs:
           folder=pathlib.Path('jobs')/uuid.uuid4().hex
           folder.mkdir(parents=True)
           (folder/'status.json').write_text(json.dumps(dict(prompt=prompt,frames=33,seed=42)))
-          from kaggle_job import run
-          run(folder)
+          from kaggle_job import run,retrieve
+          if os.environ.get('RESUME_NOTEBOOK'):
+              retrieve(folder,os.environ['RESUME_NOTEBOOK'])
+          else:
+              run(folder)
           PY
       - uses: actions/upload-artifact@v4
         with:
