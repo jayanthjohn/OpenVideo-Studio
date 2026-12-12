@@ -12,7 +12,15 @@ def run(folder):
     code+="\nwan("+repr(job["prompt"])+","+str(job["frames"])+","+str(job["seed"])+",pathlib.Path('/kaggle/working/video.mp4'))\n"
     (src/"generate.py").write_text(code)
     (src/"kernel-metadata.json").write_text(json.dumps({"id":kernel,"title":slug,"code_file":"generate.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":True,"dataset_sources":[],"competition_sources":[],"kernel_sources":[]}))
-    subprocess.run(["kaggle","kernels","push","-p",str(src)],check=True,timeout=120)
+    pushed=subprocess.check_output(["kaggle","kernels","push","-p",str(src)],text=True,timeout=120)
+    match=re.search(r"https://www\.kaggle\.com/code/([A-Za-z0-9_-]+/[A-Za-z0-9_-]+)",pushed)
+    if not match: raise RuntimeError("Could not resolve submitted notebook URL")
+    kernel=match.group(1)
+    print("Submitted notebook:",kernel,flush=True)
+    retrieve(folder,kernel)
+
+def retrieve(folder,kernel):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+/openvideo-[a-f0-9]{20}",kernel):raise ValueError("Invalid notebook reference")
     for _ in range(110):
         result=subprocess.check_output(["kaggle","kernels","status",kernel],text=True,timeout=60).lower()
         print(result,flush=True)
