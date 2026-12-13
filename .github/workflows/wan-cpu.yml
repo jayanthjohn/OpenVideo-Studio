@@ -16,15 +16,26 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Install and verify video dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
       - name: Runner capacity
         run: |
           nproc
           free -h
           df -h .
-          ffmpeg -version | head -1
       - name: Build CPU engine
         run: |
-          git clone --depth 1 --recursive https://github.com/leejet/stable-diffusion.cpp.git "$RUNNER_TEMP/sdcpp"
+          git init "$RUNNER_TEMP/sdcpp"
+          git -C "$RUNNER_TEMP/sdcpp" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
+          git -C "$RUNNER_TEMP/sdcpp" fetch --depth 1 origin 999f489f3aca9cbe9f6ce93fa8cb9769a526c3be
+          git -C "$RUNNER_TEMP/sdcpp" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/sdcpp" submodule update --init --recursive --depth 1
           git -C "$RUNNER_TEMP/sdcpp" rev-parse HEAD
           cmake -S "$RUNNER_TEMP/sdcpp" -B "$RUNNER_TEMP/sdcpp/build" -DCMAKE_BUILD_TYPE=Release -DSD_CUDA=OFF -DSD_VULKAN=OFF
           cmake --build "$RUNNER_TEMP/sdcpp/build" --config Release -j 4 --target sd-cli
