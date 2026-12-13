@@ -1,0 +1,52 @@
+name: Wan CPU GGUF benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/wan-cpu.yml'
+permissions:
+  contents: read
+concurrency:
+  group: wan-cpu-benchmark
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner capacity
+        run: |
+          nproc
+          free -h
+          df -h .
+          ffmpeg -version | head -1
+      - name: Build CPU engine
+        run: |
+          git clone --depth 1 --recursive https://github.com/leejet/stable-diffusion.cpp.git "$RUNNER_TEMP/sdcpp"
+          git -C "$RUNNER_TEMP/sdcpp" rev-parse HEAD
+          cmake -S "$RUNNER_TEMP/sdcpp" -B "$RUNNER_TEMP/sdcpp/build" -DCMAKE_BUILD_TYPE=Release -DSD_CUDA=OFF -DSD_VULKAN=OFF
+          cmake --build "$RUNNER_TEMP/sdcpp/build" --config Release -j 4 --target sd-cli
+          CLI=$(find "$RUNNER_TEMP/sdcpp/build" -type f -name sd-cli -print -quit)
+          test -x "$CLI"
+          echo "WAN_CPU_CLI=$CLI" >> "$GITHUB_ENV"
+      - name: Download public quantized model weights
+        run: |
+          mkdir -p models output
+          curl -fL --retry 2 --max-time 600 -o models/Wan2.1-T2V-1.3B-Q4_K_S.gguf https://huggingface.co/off-grid-ai/Wan2.1-T2V-1.3B-GGUF/resolve/main/Wan2.1-T2V-1.3B-Q4_K_S.gguf
+          for file in umt5-xxl-encoder-Q4_K_M.gguf wan_2.1_vae.safetensors; do
+            curl -fL --retry 2 --max-time 600 -o "models/$file" "https://huggingface.co/off-grid-ai/Video-Companions-GGUF/resolve/main/$file"
+          done
+          sha256sum models/* | tee output/model-checksums.txt
+      - name: Generate and validate actual AI video
+        run: |
+          /usr/bin/time -v python wan_cpu.py --prompt "A red toy car rolls slowly across a wooden table, cinematic close-up" --output output/wan-cpu.mp4 --frames 9 --steps 8 --size 256 2>&1 | tee output/benchmark.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wan-cpu-benchmark
+          path: output/
+          retention-days: 3
+          if-no-files-found: ignore
