@@ -11,6 +11,8 @@ def worker(jid,data):
     try:
         if data["mode"]=="demo":
             subprocess.run([sys.executable,str(ROOT/"engine.py"),"--mode","demo","--prompt",data["prompt"],"--frames",str(data["frames"]),"--seed",str(data["seed"]),"--output",str(folder/"video.mp4")],check=True,timeout=120)
+        elif data["mode"]=="wan_cpu":
+            subprocess.run([sys.executable,str(ROOT/"wan_cpu.py"),"--prompt",data["prompt"],"--frames",str(data["frames"]),"--seed",str(data["seed"]),"--output",str(folder/"video.mp4")],check=True,timeout=1800)
         else:
             subprocess.run([sys.executable,str(ROOT/"kaggle_job.py"),str(folder)],check=True,timeout=7200)
         if not (folder/"video.mp4").is_file(): raise RuntimeError("Missing MP4")
@@ -29,8 +31,9 @@ class Handler(SimpleHTTPRequestHandler):
             if self.headers.get("Origin") and self.headers["Origin"] != "http://"+self.headers["Host"]:raise ValueError("Cross-origin request rejected")
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<8192:raise ValueError("Invalid body")
-            d=json.loads(self.rfile.read(n));validate(d["prompt"],d["frames"],d["seed"])
-            if d["mode"] not in ("demo","kaggle"):raise ValueError("Invalid mode")
+            d=json.loads(self.rfile.read(n));validate(d["prompt"],17 if d["mode"]=="wan_cpu" else d["frames"],d["seed"])
+            if d["mode"]=="wan_cpu" and (os.environ.get("ENABLE_WAN_CPU")!="1" or type(d["frames"]) is not int or d["frames"] not in (5,9,13,17)):raise ValueError("CPU Wan must be enabled and use 5, 9, 13 or 17 frames")
+            if d["mode"] not in ("demo","kaggle","wan_cpu"):raise ValueError("Invalid mode")
             if d["mode"]=="kaggle" and (os.environ.get("ENABLE_KAGGLE")!="1" or d.get("confirm") is not True):raise ValueError("Kaggle must be explicitly enabled and confirmed")
             jid=uuid.uuid4().hex;folder=JOBS/jid;folder.mkdir()
             data={k:d[k] for k in ("prompt","frames","seed","mode")};data.update(id=jid,status="queued")
