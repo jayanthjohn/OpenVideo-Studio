@@ -29,7 +29,18 @@ jobs:
           nproc
           free -h
           df -h .
+      - name: Identify CPU capabilities
+        id: cpu
+        run: |
+          flags=$(grep -m1 '^flags' /proc/cpuinfo | cut -d: -f2 | xargs -n1 | sort | sha256sum | cut -c1-16)
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: ${{ runner.temp }}/wan-engine
+          key: wan-engine-ubuntu24-${{ runner.arch }}-${{ steps.cpu.outputs.flags }}-999f489-v1
       - name: Build CPU engine
+        if: steps.engine.outputs.cache-hit != 'true'
         run: |
           git init "$RUNNER_TEMP/sdcpp"
           git -C "$RUNNER_TEMP/sdcpp" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
@@ -41,15 +52,39 @@ jobs:
           cmake --build "$RUNNER_TEMP/sdcpp/build" --config Release -j 4 --target sd-cli
           CLI=$(find "$RUNNER_TEMP/sdcpp/build" -type f -name sd-cli -print -quit)
           test -x "$CLI"
-          echo "WAN_CPU_CLI=$CLI" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/wan-engine"
+          cp "$CLI" "$RUNNER_TEMP/wan-engine/sd-cli"
+      - name: Verify engine and configure path
+        run: |
+          test -x "$RUNNER_TEMP/wan-engine/sd-cli"
+          ldd "$RUNNER_TEMP/wan-engine/sd-cli"
+          echo "WAN_CPU_CLI=$RUNNER_TEMP/wan-engine/sd-cli" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: models
+        with:
+          path: models
+          key: wan-models-q4-65181aff-17cf97a5-2fc39d31-v1
       - name: Download public quantized model weights
+        if: steps.models.outputs.cache-hit != 'true'
         run: |
           mkdir -p models output
           curl -fL --retry 2 --max-time 600 -o models/Wan2.1-T2V-1.3B-Q4_K_S.gguf https://huggingface.co/off-grid-ai/Wan2.1-T2V-1.3B-GGUF/resolve/main/Wan2.1-T2V-1.3B-Q4_K_S.gguf
           for file in umt5-xxl-encoder-Q4_K_M.gguf wan_2.1_vae.safetensors; do
             curl -fL --retry 2 --max-time 600 -o "models/$file" "https://huggingface.co/off-grid-ai/Video-Companions-GGUF/resolve/main/$file"
           done
+      - name: Verify model checksums and cache size
+        run: |
+          mkdir -p output
+          sha256sum -c <<'EOF'
+          65181afff758fba25cf311399ccb0638a746f8e0e6533e07a84a5a23e0c12318  models/Wan2.1-T2V-1.3B-Q4_K_S.gguf
+          17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40  models/umt5-xxl-encoder-Q4_K_M.gguf
+          2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b  models/wan_2.1_vae.safetensors
+          EOF
           sha256sum models/* | tee output/model-checksums.txt
+          du -sh models "$RUNNER_TEMP/wan-engine"
+          bytes=$(du -sb models "$RUNNER_TEMP/wan-engine" | awk '{s+=$1} END {print s}')
+          test "$bytes" -lt 6000000000
+          printf 'engine cache hit: %s\nmodel cache hit: %s\n' '${{ steps.engine.outputs.cache-hit }}' '${{ steps.models.outputs.cache-hit }}' | tee output/cache-status.txt
       - name: Generate and validate actual AI video
         run: |
           /usr/bin/time -v python wan_cpu.py --prompt "A red toy car rolls slowly across a wooden table, cinematic close-up" --output output/wan-cpu.mp4 --frames 9 --steps 8 --size 256 2>&1 | tee output/benchmark.log
