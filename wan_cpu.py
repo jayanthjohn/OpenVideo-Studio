@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """CPU-only Wan inference; no demo fallback."""
-import argparse, json, os, pathlib, subprocess, tempfile, time
+import argparse, json, os, pathlib, subprocess, shutil, time
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--prompt",required=True)
@@ -17,12 +17,13 @@ def main():
     files=[a.models/x for x in ("Wan2.1-T2V-1.3B-Q4_K_S.gguf","umt5-xxl-encoder-Q4_K_M.gguf","wan_2.1_vae.safetensors")]
     for f in files:
         if not f.is_file(): raise FileNotFoundError(f)
+    for executable in ("ffmpeg","ffprobe"):
+        if not shutil.which(executable): raise RuntimeError(f"Required executable missing: {executable}")
     start=time.monotonic()
-    with tempfile.TemporaryDirectory() as tmp:
-        raw=pathlib.Path(tmp)/"generated.avi"
-        cmd=[a.cli,"-M","vid_gen","--diffusion-model",str(files[0]),"--t5xxl",str(files[1]),"--vae",str(files[2]),"-p",a.prompt,"-W",str(a.size),"-H",str(a.size),"--video-frames",str(a.frames),"--steps",str(a.steps),"--cfg-scale","6","--sampling-method","euler","--flow-shift","3","-t","4","-s",str(a.seed),"-o",str(raw)]
-        subprocess.run(cmd,check=True,timeout=1500)
-        subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-an","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(a.output)],check=True)
+    raw=a.output.with_suffix(".avi")
+    cmd=[a.cli,"-M","vid_gen","--diffusion-model",str(files[0]),"--t5xxl",str(files[1]),"--vae",str(files[2]),"-p",a.prompt,"-W",str(a.size),"-H",str(a.size),"--video-frames",str(a.frames),"--steps",str(a.steps),"--cfg-scale","6","--sampling-method","euler","--flow-shift","3","-t","4","-s",str(a.seed),"-o",str(raw)]
+    subprocess.run(cmd,check=True,timeout=1500)
+    subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-an","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(a.output)],check=True)
     probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_streams","-show_format","-of","json",str(a.output)]))
     v=probe["streams"][0]
     assert v["codec_name"]=="h264" and int(v["nb_read_frames"])==a.frames and v["width"]==v["height"]==a.size, probe
